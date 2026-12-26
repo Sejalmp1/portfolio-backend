@@ -23,7 +23,7 @@ const limiter = rateLimit({
 });
 
 const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
+    host: process.env.SMTP_HOST || "smtp.gmail.com,
     port: Number(process.env.SMTP_PORT || 587),
     secure: false,
     auth: {
@@ -31,6 +31,13 @@ const transporter = nodemailer.createTransport({
         pass: process.env.SMTP_PASS
     }
 });
+if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    throw new Error("SMTP_USER or SMTP_PASS is missing in environment variables.");
+}
+
+console.log("SMTP Host:", process.env.SMTP_HOST || "smtp.gmail.com");
+console.log("SMTP Port:", process.env.SMTP_PORT || "587");
+console.log("SMTP configuration loaded.");
 
 app.post("/contact", limiter, async (req, res) => {
     const { name, email, message } = req.body;
