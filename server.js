@@ -2,17 +2,11 @@
 import express from "express";
 import cors from "cors";
 import rateLimit from "express-rate-limit";
-import nodemailer from "nodemailer";
 import dotenv from "dotenv";
 
 dotenv.config();
 
-// ==========================================
-// APPLICATION SETUP
-// ==========================================
-
 const app = express();
-
 app.set("trust proxy", 1);
 
 const PORT = process.env.PORT || 3000;
@@ -25,14 +19,9 @@ app.use(cors({
 
 app.use(express.json({ limit: "20kb" }));
 
-
-// ==========================================
-// ENVIRONMENT CONFIGURATION CHECK
-// ==========================================
-
+// Check environment variables
 const requiredVariables = [
-    "SMTP_USER",
-    "SMTP_PASS",
+    "RESEND_API_KEY",
     "RECIPIENT_EMAIL"
 ];
 
@@ -43,39 +32,11 @@ for (const variable of requiredVariables) {
     }
 }
 
-console.log("Environment configuration loaded.");
-console.log("SMTP server: smtp.gmail.com");
-console.log("SMTP port: 587");
-console.log("SMTP_USER exists:", !!process.env.SMTP_USER);
-console.log("SMTP_PASS exists:", !!process.env.SMTP_PASS);
+console.log("Email API configuration loaded.");
+console.log("RESEND_API_KEY exists:", !!process.env.RESEND_API_KEY);
 console.log("RECIPIENT_EMAIL exists:", !!process.env.RECIPIENT_EMAIL);
 
-
-// ==========================================
-// GMAIL SMTP CONFIGURATION
-// ==========================================
-
-const transporter = nodemailer.createTransport({
-    host: "smtp.gmail.com",
-    port: 587,
-    secure: false,
-    requireTLS: true,
-
-    auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS
-    },
-
-    connectionTimeout: 15000,
-    greetingTimeout: 15000,
-    socketTimeout: 20000
-});
-
-
-// ==========================================
-// RATE LIMITING
-// ==========================================
-
+// Rate limiting
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 5,
@@ -84,11 +45,7 @@ const limiter = rateLimit({
     }
 });
 
-
-// ==========================================
-// HEALTH CHECK
-// ==========================================
-
+// Health check
 app.get("/", (req, res) => {
     res.json({
         success: true,
@@ -96,16 +53,10 @@ app.get("/", (req, res) => {
     });
 });
 
-
-// ==========================================
-// CONTACT FORM API
-// ==========================================
-
+// Contact form
 app.post("/contact", limiter, async (req, res) => {
 
     const { name, email, message } = req.body || {};
-
-    // Validate visitor information
 
     if (
         typeof name !== "string" ||
@@ -124,34 +75,40 @@ app.post("/contact", limiter, async (req, res) => {
     }
 
     try {
-
         console.log("New contact form submission received.");
 
-        await transporter.sendMail({
-
-            from: {
-                name: "Portfolio Contact Form",
-                address: process.env.SMTP_USER
+        const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+                "Authorization": `Bearer ${process.env.RESEND_API_KEY}`,
+                "Content-Type": "application/json"
             },
-
-            to: process.env.RECIPIENT_EMAIL,
-
-            replyTo: email.trim(),
-
-            subject: `New portfolio message from ${name.trim()}`,
-
-            text: `
-Name: ${name.trim()}
+            body: JSON.stringify({
+                from: "Portfolio Contact <onboarding@resend.dev>",
+                to: [process.env.RECIPIENT_EMAIL],
+                reply_to: email.trim(),
+                subject: `New portfolio message from ${name.trim()}`,
+                text: `Name: ${name.trim()}
 
 Email: ${email.trim()}
 
 Message:
-${message.trim()}
-            `
-
+${message.trim()}`
+            })
         });
 
+        const result = await response.json();
+
+        if (!response.ok) {
+            console.error("RESEND API ERROR:", result);
+
+            return res.status(500).json({
+                error: "Email could not be sent. Please try again later."
+            });
+        }
+
         console.log("Contact email sent successfully.");
+        console.log("Resend email ID:", result.id);
 
         return res.status(200).json({
             success: true,
@@ -159,24 +116,13 @@ ${message.trim()}
         });
 
     } catch (error) {
-
-        console.error("EMAIL SENDING ERROR:", {
-            code: error.code,
-            command: error.command,
-            responseCode: error.responseCode,
-            response: error.response
-        });
+        console.error("EMAIL API ERROR:", error.message);
 
         return res.status(500).json({
             error: "Message could not be sent. Please try again later."
         });
     }
 });
-
-
-// ==========================================
-// START SERVER
-// ==========================================
 
 app.listen(PORT, () => {
     console.log(`Portfolio backend running on port ${PORT}`);
